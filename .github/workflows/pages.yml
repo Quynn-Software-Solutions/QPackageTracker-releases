@@ -18,12 +18,31 @@ permissions:
   pages: write
   id-token: write
 
+# Release runs and deploy runs queue separately; a newer run cancels an older one of its kind.
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'release' && 'dispatch' || 'deploy' }}
   cancel-in-progress: true
 
 jobs:
+  # A release run's ref is the tag, and the github-pages environment only accepts
+  # main, so a release never deploys itself: it starts this workflow on main.
+  # One release fires many events (each asset upload edits it); the wait plus
+  # cancel-in-progress collapses the burst into a single rebuild.
+  dispatch:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Wait for the release to settle
+        run: sleep 60
+      - name: Rebuild the site from main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
